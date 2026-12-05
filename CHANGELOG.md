@@ -1,3 +1,7 @@
+### Unreleased (daisychainapp fork)
+
+* Retry an insert once when the connection drops mid-request, with `retry_inserts_on_connection_error`
+
 ### Version 1.7.1 (Nov 25, 2026)
 
 * Compare ClickHouse server versions as versions, not floats #276

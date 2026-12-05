@@ -39,6 +39,7 @@ default: &default
   keep_alive_timeout: 300
   open_timeout: 5 # timeout for establishing the TCP connection itself, optional (Net::HTTP's default applies if unset)
   retry_on_connect_error: true # optional, retry any statement once when the connection fails to open (default: false)
+  retry_inserts_on_connection_error: true # optional, retry an insert once when the connection drops mid-request (default: false)
   insecure: false # optional, true skips TLS certificate verification (this fork defaults to false: verify)
   sslca: /path/to/ca.pem # optional, custom CA bundle for TLS verification
   max_execution_time: 25 # optional, server-side query time limit in seconds, sent as a ClickHouse session setting
@@ -63,7 +64,7 @@ Optional settings can be passed as query parameters:
 clickhouse://username:password@localhost:8123/database?ssl=true&http_auth=basic&read_timeout=300&write_timeout=300&keep_alive_timeout=300&open_timeout=5&debug=false&cluster_name=my_cluster
 ```
 
-Supported query parameters: `ssl` (true/false), `debug` (true/false), `insecure` (true/false), `http_auth` (query_params/basic/x_clickhouse_headers), `open_timeout`, `read_timeout`, `write_timeout`, `keep_alive_timeout`, `max_execution_time` (integers), `cancel_http_readonly_queries_on_client_close` (true/false), `retry_on_connect_error` (true/false), `cluster_name`, `sslca`.
+Supported query parameters: `ssl` (true/false), `debug` (true/false), `insecure` (true/false), `http_auth` (query_params/basic/x_clickhouse_headers), `open_timeout`, `read_timeout`, `write_timeout`, `keep_alive_timeout`, `max_execution_time` (integers), `cancel_http_readonly_queries_on_client_close` (true/false), `retry_on_connect_error` (true/false), `retry_inserts_on_connection_error` (true/false), `cluster_name`, `sslca`.
 
 If both a `url` and explicit keys are provided, the explicit keys take precedence:
 
@@ -138,6 +139,15 @@ clickhouse:
   `ActiveRecord::ConnectionNotEstablished` is raised. It's off by default. When it's on, the read
   retry above still covers a connection that drops, and a read reaches the server at most twice.
   It doesn't cover the first connection, which opens when the adapter is created.
+- **`retry_inserts_on_connection_error: true`** sends an insert (`create`, `insert_all`) once
+  more on a new session when the connection drops after the request started and before a
+  response arrived (`EOFError`, `ECONNRESET`, `EPIPE`, `IOError`, `OpenSSL::SSL::SSLError`): a
+  keep-alive socket that the server or a proxy closed while it was in use. The server may already
+  have applied the first attempt, so turn it on only where a repeated insert is harmless:
+  synchronous inserts into replicated tables are deduplicated by default (`insert_deduplicate`),
+  and a `ReplacingMergeTree` collapses a repeated row. Async inserts are not deduplicated unless
+  `async_insert_deduplicate` is on. Other statements and `Net::ReadTimeout` are never retried. If
+  the retry also fails, `ActiveRecord::ConnectionFailed` is raised. It's off by default.
 - **Timeouts and cancellations now raise distinct, Rails-standard error classes** instead of a
   generic `ActiveRecord::ActiveRecordError`, so callers can `rescue` them the same way they
   would for any other adapter:
