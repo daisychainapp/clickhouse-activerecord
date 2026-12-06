@@ -127,7 +127,8 @@ clickhouse:
   can open three times (the request, the reconnect and the retry), so it can wait up to three
   times as long.
 - **Read queries (`SELECT`) are retried once** on a fresh connection when the failure happens
-  before the server responds at all (`Net::OpenTimeout`, `EOFError`, `ECONNRESET`, `IOError`) -
+  before the server responds at all (`Net::OpenTimeout`, `EOFError`, `ECONNRESET`, `EPIPE`, `IOError`,
+  `OpenSSL::SSL::SSLError`) -
   the kind of failure a stale pooled connection produces. Writes are not retried on these, and
   `Net::ReadTimeout` (the server received the query and hasn't answered yet) is deliberately
   **not** retried on any query - re-sending a query that's already loading the server doesn't

@@ -110,6 +110,19 @@ RSpec.describe 'Connection hardening' do
         expect(result.rows).to eq([[1]])
       end
 
+      [EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].each do |error|
+        it "retries once on #{error}" do
+          call_count = 0
+          allow(http_connection).to receive(:post) do
+            call_count += 1
+            call_count == 1 ? raise(error) : success_response
+          end
+
+          expect(adapter.exec_query('SELECT 1').rows).to eq([[1]])
+          expect(call_count).to eq(2)
+        end
+      end
+
       it 'only retries once, then raises ActiveRecord::ConnectionFailed' do
         allow(http_connection).to receive(:post).and_raise(EOFError)
 

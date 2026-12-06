@@ -20,7 +20,7 @@ module ActiveRecord
         # Connection-level failures worth a single retry of a read on a fresh connection. With
         # `retry_on_connect_error`, `with_http_session` retries Net::OpenTimeout first, so a read sees
         # it here only when that setting is off.
-        RETRYABLE_CONNECTION_ERRORS = [Net::OpenTimeout, EOFError, Errno::ECONNRESET, IOError, OpenSSL::SSL::SSLError].freeze
+        RETRYABLE_CONNECTION_ERRORS = [Net::OpenTimeout, EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].freeze
 
         # The connection fails to open, before Net::HTTP writes the request. Nothing reached the
         # server, so with `retry_on_connect_error` every statement, a write included, retries once
