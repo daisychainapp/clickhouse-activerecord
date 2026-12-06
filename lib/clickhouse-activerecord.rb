@@ -4,6 +4,7 @@ require 'active_record/connection_adapters/clickhouse_adapter'
 
 require 'core_extensions/active_record/insert_all'
 require 'core_extensions/active_record/insert_all/builder'
+require 'core_extensions/active_record/insert_retry'
 require 'core_extensions/active_record/internal_metadata'
 require 'core_extensions/active_record/relation'
 require 'core_extensions/active_record/schema_cache'
@@ -26,6 +27,10 @@ end
 
 module ClickhouseActiverecord
   def self.load
+    # A model retries its inserts once when the connection drops mid-request, as the connection's
+    # `retry_inserts_on_connection_error` does for every insert. Only a ClickHouse connection acts on it.
+    ActiveRecord::Base.class_attribute :retry_inserts_on_connection_error, instance_accessor: false, default: false
+    ActiveRecord::Base.singleton_class.prepend(CoreExtensions::ActiveRecord::InsertRetry)
     ActiveRecord::InsertAll.prepend(CoreExtensions::ActiveRecord::InsertAll)
     ActiveRecord::InsertAll::Builder.prepend(CoreExtensions::ActiveRecord::InsertAll::Builder)
     ActiveRecord::InternalMetadata.prepend(CoreExtensions::ActiveRecord::InternalMetadata)

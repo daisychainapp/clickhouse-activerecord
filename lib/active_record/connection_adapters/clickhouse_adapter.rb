@@ -183,6 +183,8 @@ module ActiveRecord
         @http_auth = @config[:http_auth]&.to_sym
         # Rails passes the query parameters of a `clickhouse://` URL through as strings, so "false" must be cast.
         @retry_on_connect_error = self.class.type_cast_config_to_boolean(@config[:retry_on_connect_error]) || false
+        @retry_inserts_on_connection_error =
+          self.class.type_cast_config_to_boolean(@config[:retry_inserts_on_connection_error]) || false
 
         @prepared_statements = false
 
@@ -269,6 +271,8 @@ module ActiveRecord
                 config[:cancel_http_readonly_queries_on_client_close] = (value == 'true')
               when 'retry_on_connect_error'
                 config[:retry_on_connect_error] = (value == 'true')
+              when 'retry_inserts_on_connection_error'
+                config[:retry_inserts_on_connection_error] = (value == 'true')
               end
             end
           end

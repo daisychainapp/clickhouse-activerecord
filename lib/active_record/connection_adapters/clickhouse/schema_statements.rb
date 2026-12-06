@@ -20,12 +20,30 @@ module ActiveRecord
         # Connection-level failures worth a single retry of a read on a fresh connection. With
         # `retry_on_connect_error`, `with_http_session` retries Net::OpenTimeout first, so a read sees
         # it here only when that setting is off.
-        RETRYABLE_CONNECTION_ERRORS = [Net::OpenTimeout, EOFError, Errno::ECONNRESET, IOError, OpenSSL::SSL::SSLError].freeze
+        RETRYABLE_CONNECTION_ERRORS = [Net::OpenTimeout, EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].freeze
 
         # The connection fails to open, before Net::HTTP writes the request. Nothing reached the
         # server, so with `retry_on_connect_error` every statement, a write included, retries once
         # on these.
         CONNECT_ERRORS = [Net::OpenTimeout, SocketError, Errno::ECONNREFUSED].freeze
+
+        # The connection drops after Net::HTTP has started writing the request, before a response
+        # arrives: a keep-alive socket the server or a proxy closed while it was in use. The server
+        # may or may not have received the insert, so with `retry_inserts_on_connection_error` an
+        # insert is sent once more on a new session. Net::ReadTimeout is not here: the server has the
+        # insert and is still working on it.
+        INSERT_RETRYABLE_ERRORS = [EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].freeze
+
+        # Retries the inserts sent in the block as `retry_inserts_on_connection_error` does, for a
+        # model that sets `retry_inserts_on_connection_error` when the connection does not.
+        def retrying_inserts
+          key = retrying_inserts_key
+          previous = Thread.current[key]
+          Thread.current[key] = true
+          yield
+        ensure
+          Thread.current[key] = previous
+        end
 
         def with_settings(**settings)
           @block_settings ||= {}
@@ -89,7 +107,9 @@ module ActiveRecord
 
         def exec_insert(sql, name = nil, _binds = [], _pk = nil, _sequence_name = nil, returning: nil)
           new_sql = sql.sub(/ (DEFAULT )?VALUES/, " VALUES")
-          with_response_format(nil) { execute(new_sql, name, settings: ClickhouseActiverecord::Settings.insert_settings) }
+          with_insert_retry do
+            with_response_format(nil) { execute(new_sql, name, settings: ClickhouseActiverecord::Settings.insert_settings) }
+          end
           nil
         end
 
@@ -134,7 +154,9 @@ module ActiveRecord
         end
 
         def exec_insert_all(sql, name)
-          with_response_format(nil) { execute(sql, name, settings: ClickhouseActiverecord::Settings.insert_settings) }
+          with_insert_retry do
+            with_response_format(nil) { execute(sql, name, settings: ClickhouseActiverecord::Settings.insert_settings) }
+          end
           true
         end
 
@@ -450,6 +472,24 @@ module ActiveRecord
           end
         end
 
+        # Sends an insert once more when the connection drops before its response arrives, if
+        # `retry_inserts_on_connection_error` is on for the connection or the insert runs inside
+        # `retrying_inserts`. `with_http_session` has already finished the broken session, so the
+        # retry opens a new one.
+        def with_insert_retry
+          attempts = 0
+          begin
+            yield
+          rescue *INSERT_RETRYABLE_ERRORS => e
+            raise unless @retry_inserts_on_connection_error || Thread.current[retrying_inserts_key]
+            raise ActiveRecord::ConnectionFailed, "Response: #{e.message}" if attempts.positive?
+
+            attempts += 1
+            logger&.warn("[clickhouse-activerecord] retrying insert after the connection dropped (#{e.class}: #{e.message})")
+            retry
+          end
+        end
+
         def log_with_debug(sql, name = nil)
           return yield unless @debug
           log(sql, "#{name} (system)") { yield }
@@ -461,6 +501,10 @@ module ActiveRecord
         def response_format
           stack = response_format_stack
           stack.empty? ? @default_response_format : stack.last
+        end
+
+        def retrying_inserts_key
+          @retrying_inserts_key ||= :"clickhouse_retrying_inserts_#{object_id}"
         end
 
         def response_format_stack

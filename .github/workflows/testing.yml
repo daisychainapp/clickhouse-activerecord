@@ -32,7 +32,7 @@ jobs:
             rails: 7.2.3
           - ruby: 4.0
             rails: 8.1
-        clickhouse: [ '24.9', '25.10' ]
+        clickhouse: [ '24.9', '25.10', '26.6' ]
 
     steps:
       - uses: actions/checkout@v6
@@ -79,7 +79,7 @@ jobs:
             rails: 8.1
           - ruby: 4.0
             rails: 8.1
-        clickhouse: [ '24.9', '25.10' ]
+        clickhouse: [ '24.9', '25.10', '26.6' ]
 
     steps:
       - uses: actions/checkout@v6

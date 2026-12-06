@@ -110,6 +110,19 @@ RSpec.describe 'Connection hardening' do
         expect(result.rows).to eq([[1]])
       end
 
+      [EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].each do |error|
+        it "retries once on #{error}" do
+          call_count = 0
+          allow(http_connection).to receive(:post) do
+            call_count += 1
+            call_count == 1 ? raise(error) : success_response
+          end
+
+          expect(adapter.exec_query('SELECT 1').rows).to eq([[1]])
+          expect(call_count).to eq(2)
+        end
+      end
+
       it 'only retries once, then raises ActiveRecord::ConnectionFailed' do
         allow(http_connection).to receive(:post).and_raise(EOFError)
 
@@ -303,6 +316,79 @@ RSpec.describe 'Connection hardening' do
           end
         end
       end
+    end
+
+    context 'with retry_inserts_on_connection_error' do
+      let(:config) { { adapter: 'clickhouse', host: 'localhost', database: 'db', retry_inserts_on_connection_error: true } }
+
+      [EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].each do |error|
+        context "when an open connection drops (#{error})" do
+          it 'finishes the broken session and retries once on a new one' do
+            call_count = 0
+            allow(http_connection).to receive(:post) do
+              call_count += 1
+              call_count == 1 ? raise(error) : insert_response
+            end
+
+            expect(adapter.exec_insert_all(insert, 'Bulk Insert')).to be(true)
+            expect(call_count).to eq(2)
+            expect(http_connection).to have_received(:finish).once
+          end
+
+          it 'only retries once, then raises ActiveRecord::ConnectionFailed' do
+            allow(http_connection).to receive(:post).and_raise(error)
+
+            expect { adapter.exec_insert_all(insert, 'Bulk Insert') }.to raise_error(ActiveRecord::ConnectionFailed)
+            expect(http_connection).to have_received(:post).twice
+          end
+        end
+      end
+
+      it 'does not retry on Net::ReadTimeout, as the server is still working on the insert' do
+        allow(http_connection).to receive(:post).and_raise(Net::ReadTimeout)
+
+        expect { adapter.exec_insert_all(insert, 'Bulk Insert') }.to raise_error(Net::ReadTimeout)
+        expect(http_connection).to have_received(:post).once
+      end
+
+      it 'does not retry a statement that is not an insert' do
+        allow(http_connection).to receive(:post).and_raise(EOFError)
+
+        expect { adapter.execute('ALTER TABLE t DELETE WHERE id = 1') }.to raise_error(EOFError)
+        expect(http_connection).to have_received(:post).once
+      end
+    end
+
+    context 'when retry_inserts_on_connection_error is the string "false", as Rails passes it from a URL' do
+      let(:config) { { adapter: 'clickhouse', host: 'localhost', database: 'db', retry_inserts_on_connection_error: 'false' } }
+
+      it 'does not retry' do
+        allow(http_connection).to receive(:post).and_raise(EOFError)
+
+        expect { adapter.exec_insert_all(insert, 'Bulk Insert') }.to raise_error(EOFError)
+        expect(http_connection).to have_received(:post).once
+      end
+    end
+  end
+
+  describe '#exec_insert' do
+    let(:config) { { adapter: 'clickhouse', host: 'localhost', database: 'db', retry_inserts_on_connection_error: true } }
+    let(:insert_response) { instance_double(Net::HTTPResponse, code: '200', body: '') }
+
+    subject(:adapter) { ActiveRecord::Base.clickhouse_connection(config) }
+
+    before { allow(Net::HTTP).to receive(:start).and_return(http_connection) }
+
+    it 'retries a single-row insert once when the connection drops' do
+      call_count = 0
+      allow(http_connection).to receive(:post) do
+        call_count += 1
+        call_count == 1 ? raise(EOFError) : insert_response
+      end
+
+      adapter.exec_insert('INSERT INTO t (id) VALUES (1)', 'Model Create')
+
+      expect(call_count).to eq(2)
     end
   end
 end

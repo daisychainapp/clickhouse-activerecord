@@ -344,7 +344,10 @@ RSpec.describe 'Migration', :migrations do
           it 'rebuid index' do
             subject
 
-            expect { ActiveRecord::Base.connection.rebuild_index('some', 'idx3') }.to raise_error(ActiveRecord::ActiveRecordError, include('Unknown index'))
+            # ClickHouse 26 ignores an unknown index here.
+            if Gem::Version.new(ActiveRecord::Base.connection.server_version) < Gem::Version.new('26')
+              expect { ActiveRecord::Base.connection.rebuild_index('some', 'idx3') }.to raise_error(ActiveRecord::ActiveRecordError, include('Unknown index'))
+            end
 
             # expect { ActiveRecord::Base.connection.rebuild_index('some', 'idx3', if_exists: true) }.to_not raise_error
 
