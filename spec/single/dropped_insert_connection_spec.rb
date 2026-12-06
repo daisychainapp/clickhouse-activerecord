@@ -18,7 +18,7 @@ RSpec.describe 'Insert on a connection that drops before its response' do
   end
 
   def row_count
-    connection.select_value("SELECT count() FROM #{table} FINAL")
+    connection.select_value("SELECT count() FROM #{table} FINAL").to_i
   end
 
   before do
@@ -42,7 +42,7 @@ RSpec.describe 'Insert on a connection that drops before its response' do
       drop_next_insert_response
 
       expect(adapter.exec_insert_all("INSERT INTO #{table} (id, version) VALUES (1, 1)", 'Bulk Insert')).to be(true)
-      expect(adapter.select_value("SELECT count() FROM #{table} FINAL")).to eq(1)
+      expect(adapter.select_value("SELECT count() FROM #{table} FINAL").to_i).to eq(1)
       expect(adapter.select_value('SELECT 2')).to eq(2)
     end
   end
