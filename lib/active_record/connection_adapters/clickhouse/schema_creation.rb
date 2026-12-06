@@ -153,12 +153,26 @@ module ActiveRecord
           sql << "INDEX"
           sql << "IF NOT EXISTS" if o.if_not_exists
           sql << "IF EXISTS" if o.if_exists
-          sql << "#{quote_column_name(o.name)} (#{o.expression}) TYPE #{o.type}"
+          sql << "#{quote_column_name(o.name)} #{parenthesized(o.expression)} TYPE #{o.type}"
           sql << "GRANULARITY #{o.granularity}" if o.granularity
           sql << "FIRST #{quote_column_name(o.first)}" if o.first
           sql << "AFTER #{quote_column_name(o.after)}" if o.after
 
           sql.join(' ')
+        end
+
+        # ClickHouse 26 keeps the parentheses it is given in the table definition, so wrapping every
+        # expression made `int1 * int2` come back as `(int1 * int2)` and `(a, b)` as `((a, b))`. Only a
+        # list of expressions (`a, b`) needs them, to read as one tuple.
+        def parenthesized(expression)
+          expression = expression.to_s.strip
+          depth = 0
+          expression.each_char do |char|
+            depth += 1 if char == '('
+            depth -= 1 if char == ')'
+            return "(#{expression})" if char == ',' && depth.zero?
+          end
+          expression
         end
 
         def visit_CreateIndexDefinition(o)
