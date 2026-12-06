@@ -149,6 +149,18 @@ clickhouse:
   and a `ReplacingMergeTree` collapses a repeated row. Async inserts are not deduplicated unless
   `async_insert_deduplicate` is on. Other statements and `Net::ReadTimeout` are never retried. If
   the retry also fails, `ActiveRecord::ConnectionFailed` is raised. It's off by default.
+
+  To retry the inserts of some models only, leave it off in `database.yml` and set it on those
+  models. It covers `create`, `save` of a new record, `insert_all` and `upsert_all`:
+
+  ```ruby
+  class Event < ApplicationRecord
+    self.retry_inserts_on_connection_error = true
+  end
+  ```
+
+  A block can do the same for the inserts it sends:
+  `Event.connection.retrying_inserts { Event.insert_all(rows) }`.
 - **Timeouts and cancellations now raise distinct, Rails-standard error classes** instead of a
   generic `ActiveRecord::ActiveRecordError`, so callers can `rescue` them the same way they
   would for any other adapter:

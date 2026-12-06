@@ -34,6 +34,17 @@ module ActiveRecord
         # insert and is still working on it.
         INSERT_RETRYABLE_ERRORS = [EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError, OpenSSL::SSL::SSLError].freeze
 
+        # Retries the inserts sent in the block as `retry_inserts_on_connection_error` does, for a
+        # model that sets `retry_inserts_on_connection_error` when the connection does not.
+        def retrying_inserts
+          key = retrying_inserts_key
+          previous = Thread.current[key]
+          Thread.current[key] = true
+          yield
+        ensure
+          Thread.current[key] = previous
+        end
+
         def with_settings(**settings)
           @block_settings ||= {}
           prev_settings = @block_settings
@@ -462,14 +473,15 @@ module ActiveRecord
         end
 
         # Sends an insert once more when the connection drops before its response arrives, if
-        # `retry_inserts_on_connection_error` is on. `with_http_session` has already finished the
-        # broken session, so the retry opens a new one.
+        # `retry_inserts_on_connection_error` is on for the connection or the insert runs inside
+        # `retrying_inserts`. `with_http_session` has already finished the broken session, so the
+        # retry opens a new one.
         def with_insert_retry
           attempts = 0
           begin
             yield
           rescue *INSERT_RETRYABLE_ERRORS => e
-            raise unless @retry_inserts_on_connection_error
+            raise unless @retry_inserts_on_connection_error || Thread.current[retrying_inserts_key]
             raise ActiveRecord::ConnectionFailed, "Response: #{e.message}" if attempts.positive?
 
             attempts += 1
@@ -489,6 +501,10 @@ module ActiveRecord
         def response_format
           stack = response_format_stack
           stack.empty? ? @default_response_format : stack.last
+        end
+
+        def retrying_inserts_key
+          @retrying_inserts_key ||= :"clickhouse_retrying_inserts_#{object_id}"
         end
 
         def response_format_stack

@@ -1,6 +1,7 @@
 ### Unreleased (daisychainapp fork)
 
-* Retry an insert once when the connection drops mid-request, with `retry_inserts_on_connection_error`
+* Retry an insert once when the connection drops mid-request, with `retry_inserts_on_connection_error` on the connection or on a model
+* Retry a read on `EPIPE` too
 
 ### Version 1.7.1 (Nov 25, 2026)
 
