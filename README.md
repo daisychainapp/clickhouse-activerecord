@@ -133,6 +133,7 @@ clickhouse:
   `Net::ReadTimeout` (the server received the query and hasn't answered yet) is deliberately
   **not** retried on any query - re-sending a query that's already loading the server doesn't
   help. If the retry also fails, `ActiveRecord::ConnectionFailed` is raised.
+  The queries that read the schema (`DESCRIBE TABLE`, `SHOW ...`) are retried the same way.
 - **`retry_on_connect_error: true`** retries every statement, a write included, once when the
   connection fails to open (`Net::OpenTimeout`, `SocketError`, `ECONNREFUSED`). `Net::HTTP`
   raises these before it writes the request, so the server never received it and a write is
