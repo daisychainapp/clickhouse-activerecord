@@ -181,31 +181,31 @@ module ActiveRecord
         end
 
         def tables(name = nil)
-          result = do_system_execute("SHOW TABLES WHERE name NOT LIKE '.inner_id.%'", name)
+          result = system_read("SHOW TABLES WHERE name NOT LIKE '.inner_id.%'", name)
           return [] if result.nil?
           result['data'].flatten
         end
 
         def views(name = nil)
-          result = do_system_execute("SHOW TABLES WHERE engine = 'View'", name)
+          result = system_read("SHOW TABLES WHERE engine = 'View'", name)
           return [] if result.nil?
           result['data'].flatten
         end
 
         def materialized_views(name = nil)
-          result = do_system_execute("SHOW TABLES WHERE engine = 'MaterializedView'", name)
+          result = system_read("SHOW TABLES WHERE engine = 'MaterializedView'", name)
           return [] if result.nil?
           result['data'].flatten
         end
 
         def functions
-          result = do_system_execute("SELECT name FROM system.functions WHERE origin = 'SQLUserDefined' ORDER BY name")
+          result = system_read("SELECT name FROM system.functions WHERE origin = 'SQLUserDefined' ORDER BY name")
           return [] if result.nil?
           result['data'].flatten
         end
 
         def show_create_function(function)
-          result = do_system_execute("SELECT create_query FROM system.functions WHERE origin = 'SQLUserDefined' AND name = #{quote(function)}")
+          result = system_read("SELECT create_query FROM system.functions WHERE origin = 'SQLUserDefined' AND name = #{quote(function)}")
           return if result.nil?
 
           result['data'].flatten.first&.sub(/\ACREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION')
@@ -248,6 +248,23 @@ module ActiveRecord
         def do_system_execute(sql, name = nil, except_params: [])
           log_with_debug(sql, [adapter_name, name].compact.join(' ')) do
             raw_execute(sql, except_params: except_params, format: ClickhouseAdapter::DEFAULT_RESPONSE_FORMAT)
+          end
+        end
+
+        # `do_system_execute` for statements that only read, such as `DESCRIBE TABLE` and `SHOW`. Like
+        # any other read, it is sent once more when the connection drops. `with_http_session` has
+        # already finished the broken session, so the retry opens a new one. Statements that change
+        # something (`CREATE DATABASE`, `DROP DATABASE`) must keep using `do_system_execute`.
+        def system_read(...)
+          attempts = 0
+          begin
+            do_system_execute(...)
+          rescue *RETRYABLE_CONNECTION_ERRORS => e
+            raise ActiveRecord::ConnectionFailed, "Response: #{e.message}" if attempts.positive?
+
+            attempts += 1
+            logger&.warn("[clickhouse-activerecord] retrying schema query after connection failure (#{e.class}: #{e.message})")
+            retry
           end
         end
 
@@ -323,7 +340,7 @@ module ActiveRecord
         def table_structure(table_name)
           return @bulk_schema[:structures][table_name] if @bulk_schema&.dig(:structures, table_name)
 
-          result = do_system_execute("DESCRIBE TABLE `#{table_name}`", table_name)
+          result = system_read("DESCRIBE TABLE `#{table_name}`", table_name)
           data = result['data']
 
           raise ActiveRecord::StatementInvalid, "Could not find table '#{table_name}'" if data.empty?
@@ -350,7 +367,7 @@ module ActiveRecord
         # order, ephemeral columns included) and what `SHOW COLUMNS` gives for the primary keys
         # (alphabetical). Same table filter as `tables`.
         def load_bulk_schema
-          result = do_system_execute(<<~SQL.squish, 'SCHEMA')
+          result = system_read(<<~SQL.squish, 'SCHEMA')
             SELECT table, name, type, default_kind, default_expression, comment, compression_codec, is_in_primary_key
             FROM system.columns
             WHERE database = currentDatabase() AND table NOT LIKE '.inner_id.%'
@@ -563,7 +580,7 @@ module ActiveRecord
             #{table_names_sql}
           SQL
 
-          result = do_system_execute(sql)
+          result = system_read(sql)
           return {} if result.nil?
 
           result['data'].to_h { |row| [row[0], row[1]] }

@@ -2,6 +2,7 @@
 
 * Retry an insert once when the connection drops mid-request, with `retry_inserts_on_connection_error` on the connection or on a model
 * Retry a read on `EPIPE` too
+* Retry schema queries (`DESCRIBE TABLE`, `SHOW ...`) once when the connection drops, as other reads are
 * Send index expressions without extra parentheses, which ClickHouse 26 keeps in the table definition
 * Test against ClickHouse 26.6
 

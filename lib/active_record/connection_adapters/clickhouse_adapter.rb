@@ -395,7 +395,7 @@ module ActiveRecord
         return @bulk_schema[:primary_keys][table_name] if @bulk_schema&.dig(:primary_keys, table_name)
 
         if Gem::Version.new(server_version) >= Clickhouse::SchemaStatements::BULK_SCHEMA_MIN_VERSION
-          structure = do_system_execute("SHOW COLUMNS FROM `#{table_name}`")
+          structure = system_read("SHOW COLUMNS FROM `#{table_name}`")
           return structure['data'].select {|m| m[3]&.include?('PRI') }.pluck(0)
         end
 
@@ -412,7 +412,7 @@ module ActiveRecord
       # @option [Boolean] single_line
       # @return [String]
       def show_create_table(table, single_line: true)
-        sql = do_system_execute("SHOW CREATE TABLE `#{table}`")['data'].try(:first).try(:first)
+        sql = system_read("SHOW CREATE TABLE `#{table}`")['data'].try(:first).try(:first)
         sql = remove_database_qualifier(sql)
         single_line ? sql.squish : sql
       end
